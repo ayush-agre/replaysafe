@@ -11,7 +11,7 @@ class Event(BaseModel):
     event_id: str
     user_id: str
     event_type: str
-    amount: Decimal = Field(allow_inf_nan = False, max_digit = 18)
+    amount: Decimal = Field(allow_inf_nan = False, max_digits = 18)
 
     @field_validator("event_id", "user_id", "event_type", mode = "before")
     @classmethod
@@ -29,6 +29,19 @@ class Event(BaseModel):
     @classmethod
     def normalize_event_type(cls, v: str) -> str:
         return v.lower().replace(" ", "_")
+
+    @field_validator("amount", mode = "before")
+    @classmethod
+    def clean_inr_amount(cls, v: Any) -> Any:
+        if isinstance(v, str):
+            raw = v.strip()
+            if any(sym in raw for sym in FOREIGN_CURRENCY_SYMBOLS):
+                raise ValueError("Only INR amounts are supported")
+            cleaned = raw.replace("₹", "").replace(",", "").strip()
+            if cleaned.lower() in MISSING_TOKENS:
+                raise ValueError("Missing or non-finite amount")
+            return cleaned
+        return v
 
     @field_validator("amount", mode = "after")
     @classmethod
