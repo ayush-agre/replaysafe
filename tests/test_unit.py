@@ -5,6 +5,7 @@ import pytest
 from replaysafe.hasher import hash_file
 from replaysafe.reader import read_batches
 from replaysafe.validator import check_dlq_threshold, validate_batch
+from decimal import Decimal
 
 def test_hash_file_is_deterministic_and_sensitive(tmp_path: Path) -> None:
     file_a = tmp_path / "a.txt"
@@ -55,3 +56,37 @@ def test_check_dlq_threshold() -> None:
 
     with pytest.raises(ValueError, match = "DLQ threshold exceeded"):
         check_dlq_threshold(total_rows = 100, dlq_count = 6)
+
+def test_validate_batch_cleans_messy_inr_and_text() -> None:
+    messy_valid = json.dumps(
+        {
+            "event_id": "  evt_clean_1  ",
+            "user_id": "  u_99 ",
+            "event_type": "  Flash  Sale  ",
+            "amount": "  ₹1,250.50  ",
+        }
+    )
+            
+    valid_rows, dlq_rows = validate_batch([messy_valid])
+
+    assert len(dlq_rows) == 0
+    assert len(valid_rows) == 1
+    assert valid_rows[0].event_id == "evt_clean_1"
+    assert valid_rows[0].user_id == "u_99"
+    assert valid_rows[0].event_type == "flash_sale"
+    assert valid_rows[0].amount == Decimal("1250.50")
+
+def test_validate_batch_quarantines_foreign_currency_null_byte_and_nan() -> None:
+    bad_rows = [
+        json.dumps({"event_id": "e1", "user_id": "u1", "event_type": "sale", "amount": "$50.00"}),
+        json.dumps({"event_id": "e2", "user_id": "u\x00bad", "event_type": "sale", "amount": 10}),
+        json.dumps({"event_id": "e3", "user_id": "u1", "event_type": "sale", "amount": "NAN"}),
+        json.dumps({"event_id": "e4", "user_id": "u1", "event_type": "sale", "amount": "Infinity"}),
+        json.dumps({"event_id": "e5", "user_id": "u1", "event_type": "   ", "amount": 10}),
+        json.dumps({"event_id": "e6", "user_id": "u1", "event_type": "sale", "amount": "N/A"})
+    ]
+
+    valid_rows, dlq_rows = validate_batch(bad_rows)
+
+    assert len(valid_rows) == 0
+    assert len(dlq_rows) == len(bad_rows)

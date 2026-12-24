@@ -26,3 +26,8 @@ def check_gold_quality(conn:psycopg.Connection) -> None:
         raise ValueError(f"Gold quality gate failed: row count mismatch (silver = {silver_count}, gold = {gold_count})")
     if abs(silver_sum - gold_sum) > 0.01:
         raise ValueError(f"Gold quality gate failed: amount mismatch (silver = {silver_sum}, gold = {gold_sum})")
+
+    if silver_sum != gold_sum:
+        raise ValueError(
+            f"Gold quality gate failed: sum mismatch (silver = {silver_sum}, gold = {gold_sum})"
+        )
